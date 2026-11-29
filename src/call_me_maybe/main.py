@@ -1,0 +1,980 @@
+#!/usr/bin/env python3
+"""Constrained function selection and argument generation."""
+import copy
+import json
+import logging
+import re
+import time
+import regex as regex_engine
+from pathlib import Path
+from typing import Any
+
+from llm_sdk import Small_LLM_Model
+from pydantic import ValidationError
+
+from .font_logo import LogoGenerator
+from .function_schema import FunctionSchema
+from .json_state import JSONState
+from .models import FunctionCallResult, TestInput, ParameterType
+from .parsing import parse_args
+from .token_constraints import TokenConstraints
+
+
+LOGGER = logging.getLogger(__name__)
+
+NUMBER_PATTERN = re.compile(
+    r"(?<![\w.])[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+    r"(?:[eE][+-]?[0-9]+)?(?![\w.])"
+)
+
+
+def load_prompts(path: str) -> list[TestInput]:
+    """Load prompts from a JSON file."""
+    the_path = Path(path)
+    try:
+        with the_path.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError as e:
+        raise ValueError(f"Function calling file not found: {the_path}") from e
+    except OSError as e:
+        raise ValueError(f"Unable to read input file: {the_path}") from e
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"Invalid JSON in function calling file: {the_path}"
+        ) from e
+
+    if not isinstance(data, list):
+        raise ValueError(
+            f"Function calling file must contain a JSON list: {the_path}"
+        )
+
+    try:
+        return [TestInput.model_validate(item) for item in data]
+    except ValidationError as e:
+        raise ValueError(
+            f"Invalid prompt data in function calling file: {the_path}: {e}"
+        ) from e
+
+
+def _get_tokens_by_text(
+    constraints: TokenConstraints,
+    target_text: str,
+    strip: bool = False,
+) -> set[int]:
+    """Return all token IDs whose text matches exactly."""
+    return constraints.get_tokens_by_text(
+        target_text,
+        strip=strip,
+    )
+
+
+def identify_function(
+    model: Small_LLM_Model,
+    prompt: str,
+    constraints: TokenConstraints,
+    functions_description: str,
+    max_new_tokens: int | None = None,
+) -> str:
+    """Identify a function using constrained token generation."""
+
+    encoded_names = constraints.encoded_function_names
+
+    if not encoded_names:
+        raise ValueError("No function is available.")
+
+    # Derive the generation limit from the longest available function name.
+    # This keeps the limit valid when the function definitions change.
+    if max_new_tokens is None:
+        max_new_tokens = max(
+            len(token_ids) for token_ids in encoded_names.values()
+        )
+
+    if max_new_tokens <= 0:
+        raise ValueError("max_new_tokens must be greater than zero.")
+
+    # Reject ambiguous function names where one is a prefix of another.
+    for name, token_ids in encoded_names.items():
+        for other_name, other_ids in encoded_names.items():
+            if (
+                name != other_name
+                and len(other_ids) > len(token_ids)
+                and other_ids[:len(token_ids)] == token_ids
+            ):
+                raise ValueError(
+                    f"Ambiguous function names: {name} and {other_name}"
+                )
+
+    instruction = (
+        "Select the function matching the request.\n"
+        "Return only its exact name.\n\n"
+        f"Functions:\n{functions_description}\n\n"
+        f"Request: {prompt}\n"
+        "Function:"
+    )
+
+    input_ids = constraints.tokenizer.encode(instruction)
+    generated_tokens: list[int] = []
+
+    # Performance measurements.
+    model_time = 0.0
+    constraints_time = 0.0
+    tokens_generated = 0
+
+    for _ in range(max_new_tokens):
+
+        # Measure model inference time.
+        start = time.perf_counter()
+        logits = model.get_logits_from_input_ids(input_ids)
+        inference_time = time.perf_counter() - start
+        model_time += inference_time
+        LOGGER.debug(
+            "Function selection token %d: inference=%.4fs input_tokens=%d",
+            len(generated_tokens) + 1,
+            inference_time,
+            len(input_ids),
+        )
+
+        # Measure token-constraint processing time.
+        start = time.perf_counter()
+
+        if not generated_tokens:
+            allowed = constraints.get_allowed_first_function_tokens()
+        else:
+            allowed = constraints.get_allowed_next_tokens(
+                generated_tokens
+            )
+
+        allowed = {
+            token_id
+            for token_id in allowed
+            if 0 <= token_id < len(logits)
+        }
+
+        constraints_time += time.perf_counter() - start
+
+        if not allowed:
+            raise ValueError(
+                "No valid token available for function identification."
+            )
+
+        next_id = max(
+            allowed,
+            key=lambda token_id: logits[token_id],
+        )
+
+        generated_tokens.append(next_id)
+        input_ids.append(next_id)
+        tokens_generated += 1
+
+        if constraints.is_complete_function_name(generated_tokens):
+            function_name = constraints.get_function_name_from_tokens(
+                generated_tokens
+            )
+
+            if function_name is None:
+                raise ValueError("Unable to retrieve the function name.")
+
+            LOGGER.debug(
+                "Selected %s after %d tokens (model=%.4fs constraints=%.4fs)",
+                function_name,
+                tokens_generated,
+                model_time,
+                constraints_time,
+            )
+
+            return function_name
+
+    raise ValueError(
+        "Function identification incomplete: "
+        f"{len(generated_tokens)}/{max_new_tokens} tokens generated."
+    )
+
+
+def identify_function_and_parameters(
+    model: Small_LLM_Model,
+    prompt: str,
+    constraints: TokenConstraints,
+    functions_description: str,
+    schema: FunctionSchema,
+) -> tuple[str, list[tuple[str, ParameterType]]]:
+    """Identify the function and retrieve its parameters."""
+
+    function_name = identify_function(
+        model,
+        prompt,
+        constraints,
+        functions_description,
+    )
+
+    parameters = schema.get_function_parameters(function_name)
+
+    return function_name, parameters
+
+
+def extract_numeric_values(prompt: str) -> list[str]:
+    """Extract explicit numeric expressions in their original order.
+
+    Values are used as constrained candidates only when their count matches
+    the number of numeric parameters in the selected function.
+    """
+    values: list[str] = []
+    for match in NUMBER_PATTERN.finditer(prompt):
+        value = match.group(0)
+        if value.startswith("+"):
+            value = value[1:]
+        if value.startswith("."):
+            value = f"0{value}"
+        if value.endswith("."):
+            value = f"{value}0"
+        values.append(value)
+    return values
+
+
+def prepare_parameter_context(
+    constraints: TokenConstraints,
+    function_name: str,
+    parameter_name: str,
+) -> None:
+    """Prepare the JSON decoder for generating one parameter value."""
+
+    constraints.reset()
+
+    prefix = f'{{"parameters":{{"{parameter_name}":'
+
+    prefix_tokens = constraints.tokenizer.encode(prefix)
+    generated_tokens: list[int] = []
+
+    for token_id in prefix_tokens:
+        generated_tokens.append(token_id)
+        constraints.process_token(token_id, generated_tokens)
+
+    constraints.current_function = function_name
+
+    if constraints.current_parameter != parameter_name:
+        raise ValueError(
+            f"Unable to prepare parameter: {parameter_name}"
+        )
+
+    if constraints.decoder.state != JSONState.EXPECT_VALUE_START:
+        raise ValueError(
+            "Unexpected decoder state: "
+            f"{constraints.decoder.state}"
+        )
+
+
+def normalize_regex_parameter(
+    value: str,
+    prompt: str,
+    function_description: str = "",
+) -> str:
+    """Normalize a regex value to a JavaScript ``/pattern/flags`` literal."""
+    raw = value.strip()
+
+    if raw.startswith("/"):
+        closing_slash = raw.rfind("/")
+        if closing_slash <= 0:
+            raise ValueError(
+                f"Malformed regular expression literal: {value!r}"
+            )
+        pattern = raw[1:closing_slash]
+        flags = raw[closing_slash + 1:]
+    else:
+        match = re.fullmatch(r"(.+)/([dgimsuvy]*)", raw)
+        if match:
+            pattern, flags = match.groups()
+        else:
+            pattern = raw
+            flags = ""
+
+    if not pattern:
+        raise ValueError("A regular expression pattern cannot be empty.")
+
+    context = f"{prompt} {function_description}".lower()
+    explicitly_single = any(
+        phrase in context
+        for phrase in (
+            "first occurrence",
+            "first match",
+            "once only",
+            "only once",
+            "single occurrence",
+        )
+    )
+    explicitly_case_sensitive = any(
+        phrase in context
+        for phrase in (
+            "case-sensitive",
+            "case sensitive",
+            "lowercase only",
+            "uppercase only",
+        )
+    )
+
+    if (
+        len(pattern) > 1
+        and pattern.isalpha()
+        and any(word in context for word in ("vowel", "letter", "character"))
+    ):
+        pattern = f"[{re.escape(pattern)}]"
+
+    is_replacement = any(
+        word in context for word in ("replace", "substitute", "replacement")
+    )
+    if is_replacement and not explicitly_single and "g" not in flags:
+        flags += "g"
+
+    if (
+        is_replacement
+        and re.search(r"[A-Za-z]", pattern)
+        and not explicitly_case_sensitive
+        and "i" not in flags
+    ):
+        flags += "i"
+
+    allowed_flags = set("dgimsuvy")
+    if any(flag not in allowed_flags for flag in flags):
+        raise ValueError(f"Unsupported JavaScript regex flags: {flags!r}")
+    if len(set(flags)) != len(flags):
+        raise ValueError(f"Duplicate JavaScript regex flags: {flags!r}")
+    if "u" in flags and "v" in flags:
+        raise ValueError(
+            "JavaScript regex flags 'u' and 'v' are incompatible."
+        )
+
+    try:
+        regex_engine.compile(pattern)
+    except regex_engine.error as error:
+        raise ValueError(
+            f"Invalid regular expression pattern {pattern!r}: {error}"
+        ) from error
+
+    return f"/{pattern}/{flags}"
+
+
+def generate_number_parameter(
+    model: Small_LLM_Model,
+    prompt: str,
+    function_name: str,
+    parameter_name: str,
+    constraints: TokenConstraints,
+    function_description: str = "",
+    parameter_description: str = "",
+    max_new_tokens: int = 30,
+    parameter_index: int = 0,
+    parameter_count: int = 1,
+    previous_parameters: dict[str, Any] | None = None,
+    expected_value: str | None = None,
+) -> str:
+    """Generate one numeric parameter value."""
+
+    prepare_parameter_context(
+        constraints,
+        function_name,
+        parameter_name,
+    )
+
+    prefix = f'{{"parameters":{{"{parameter_name}":'
+
+    instruction = (
+        "Extract exactly one numeric argument from the user's request.\\n"
+        "Read the request from beginning to end and identify each numeric "
+        "expression, including numbers written in words.\\n"
+        "Map numeric expressions to numeric parameters in their declared "
+        "order.\\n"
+        "For this parameter, return the expression at its corresponding "
+        "position. Do not reuse a value already assigned to another "
+        "parameter.\\n"
+        "Convert number words to digits while preserving sign and value. "
+        "Do not calculate, round, or otherwise transform the value.\\n"
+        "Return only one valid JSON number.\\n\\n"
+        f"Function: {function_name}\\n"
+        f"Function description: {function_description}\\n"
+        f"Parameter: {parameter_name}\\n"
+        f"Parameter description: {parameter_description}\\n"
+        f"Numeric argument position: {parameter_index + 1} of "
+        f"{parameter_count}\\n"
+        "Previously extracted parameters (JSON): "
+        f"{json.dumps(previous_parameters or {}, ensure_ascii=False)}\\n"
+        f"User request: {prompt}\\n"
+        f"JSON: {prefix}"
+    )
+
+    input_ids = constraints.tokenizer.encode(instruction)
+    generated_tokens: list[int] = []
+    expected_tokens = (
+        constraints.tokenizer.encode(expected_value)
+        if expected_value is not None
+        else None
+    )
+    if expected_tokens is not None:
+        max_new_tokens = max(max_new_tokens, len(expected_tokens) + 1)
+
+    for _ in range(max_new_tokens):
+        logits = model.get_logits_from_input_ids(input_ids)
+
+        if expected_tokens is not None:
+            token_position = len(generated_tokens)
+            if token_position < len(expected_tokens):
+                allowed = {expected_tokens[token_position]}
+            else:
+                allowed = constraints.get_tokens_by_text(",")
+        else:
+            allowed = constraints.get_allowed_value_tokens()
+
+        LOGGER.debug(
+            "Numeric generation state=%s parameter_type=%s allowed=%d",
+            constraints.decoder.state,
+            constraints.get_current_parameter_type(),
+            len(allowed),
+        )
+        # Do not allow a token to cross the value delimiter.
+        # Generate the comma delimiter as a separate token.
+        if constraints.decoder.state == JSONState.VALUE_NUMBER:
+            allowed = {
+                token_id
+                for token_id in allowed
+                if constraints.get_token_text(token_id) == ","
+                or (
+                    "," not in constraints.get_token_text(token_id)
+                    and "}" not in constraints.get_token_text(token_id)
+                )
+            }
+
+        allowed = {
+            token_id
+            for token_id in allowed
+            if (
+                0 <= token_id < len(logits)
+                and constraints.is_compact_token_valid(token_id)
+            )
+        }
+
+        if not allowed:
+            LOGGER.debug(
+                "No numeric token allowed: state=%s function=%s parameter=%s",
+                constraints.decoder.state,
+                constraints.current_function,
+                constraints.current_parameter,
+            )
+            raise ValueError(
+                "No valid token available for numeric parameter "
+                f"{parameter_name!r}."
+            )
+
+        next_id = max(
+            allowed,
+            key=lambda token_id: logits[token_id],
+        )
+
+        generated_tokens.append(next_id)
+        input_ids.append(next_id)
+
+        token_text = constraints.get_token_text(next_id)
+
+        previous_state = constraints.decoder.state
+        constraints.process_token(next_id, generated_tokens)
+        LOGGER.debug(
+            "Generated numeric token %r: %s -> %s",
+            token_text,
+            previous_state,
+            constraints.decoder.state,
+        )
+
+        if constraints.decoder.state == JSONState.EXPECT_KEY_START:
+            break
+
+    if constraints.decoder.state != JSONState.EXPECT_KEY_START:
+        raise ValueError(
+            "Numeric parameter generation incomplete: "
+            f"final state = {constraints.decoder.state}"
+        )
+
+    generated_text = constraints.tokenizer.decode(generated_tokens)
+
+    if not generated_text.endswith(","):
+        raise ValueError(
+            f"Expected a comma delimiter, got: {generated_text!r}"
+        )
+
+    value = generated_text[:-1].strip()
+
+    try:
+        parsed_value = json.loads(value)
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"Invalid numeric parameter: {value!r}"
+        ) from e
+
+    if isinstance(parsed_value, bool) or not isinstance(
+        parsed_value,
+        (int, float),
+    ):
+        raise ValueError(f"Expected a number, got: {value!r}")
+
+    return value
+
+
+def generate_string_parameter(
+    model: Small_LLM_Model,
+    prompt: str,
+    function_name: str,
+    parameter_name: str,
+    constraints: TokenConstraints,
+    function_description: str = "",
+    parameter_description: str = "",
+    previous_parameters: dict[str, Any] | None = None,
+    max_new_tokens: int = 60,
+) -> str:
+    """Generate one string parameter value."""
+
+    prepare_parameter_context(
+        constraints,
+        function_name,
+        parameter_name,
+    )
+
+    prefix = f'{{"parameters":{{"{parameter_name}":'
+
+    is_replacement_parameter = (
+        "replacement" in parameter_name.lower()
+        or "replacement" in parameter_description.lower()
+    )
+
+    relevant_previous_parameters = (
+        {}
+        if is_replacement_parameter
+        else previous_parameters or {}
+    )
+
+    instruction = (
+        "Extract exactly the value required by the current function "
+        "parameter.\n"
+        "Determine the parameter's role using its name and description. "
+        "Use the function description, user request, and previously "
+        "extracted parameters as context.\n"
+        "Never confuse the different roles of parameters.\n\n"
+
+        "GENERAL RULES:\n"
+        "- Use only information supported by the user request.\n"
+        "- Do not invent values or copy unrelated parts of the source text.\n"
+        "- Do not repeat a value for each occurrence in the source text.\n"
+        "- Previously extracted parameters provide context, but do not "
+        "blindly copy their contents.\n\n"
+
+        "SOURCE TEXT PARAMETERS:\n"
+        "- Return the original text that must be processed.\n"
+        "- Copy it exactly, preserving its words, spaces, and punctuation.\n"
+        "- Remove only quotation marks used to delimit the text.\n\n"
+
+        "REGEX PARAMETERS:\n"
+        "- Return a valid JavaScript regex literal in the exact form "
+        "/pattern/flags, as a JSON string.\n"
+        "- The regex describes WHAT MUST BE FOUND in the source text.\n"
+        "- Derive the pattern from the target specified in the user request, "
+        "not from the replacement value.\n"
+        "- NEVER use the replacement text as the regex pattern unless the "
+        "user explicitly requests that exact match.\n"
+        "- Build the pattern dynamically from the requested target.\n"
+        "- Use character classes for sets of characters and quantifiers "
+        "for repeated characters or sequences.\n"
+        "- Use standard regex syntax to represent the requested "
+        "target. Construct the pattern from the user's actual request, "
+        "not from examples or unrelated text.\n"
+        "- Syntax examples only: digit sequences can use /[0-9]+/g; "
+        "literal words can use /cat/gi.\n"
+
+        "- When the request says all or every occurrence, use the global "
+        "flag g.\n"
+        "- Use the case-insensitive flag i only when appropriate.\n"
+        "- Put all flags after the final slash.\n"
+        "- The opening slash is mandatory. Never return only the pattern "
+        "body followed by flags.\n"
+        "- Write the pattern only once. The global flag handles repeated "
+        "occurrences.\n"
+        "- Never enumerate occurrences or unrelated whitespace characters.\n"
+        "- Avoid unnecessary groups, captures, boundaries, alternatives, "
+        "and flags.\n\n"
+
+        "REPLACEMENT PARAMETERS:\n"
+        "- Return ONLY the new text that must be inserted in place of "
+        "the matched text.\n"
+        "- Extract this value from the replacement specified in the "
+        "user request.\n"
+        "- If the replacement is named as a symbol (for example, "
+        "'asterisk'), return the literal symbol character, not its name.\n"
+        "- Do not return the source text, the matched text, or a portion "
+        "of the original sentence.\n"
+        "- Do not return the regex pattern.\n"
+        "- Return the replacement value exactly once, regardless of "
+        "how many matches exist.\n\n"
+
+        "OTHER STRING PARAMETERS:\n"
+        "- Follow the function and parameter descriptions.\n"
+        "- Extract only the information required by the parameter.\n\n"
+
+        "Return only the requested value as one valid JSON string. "
+        "Do not include explanations or additional text.\n\n"
+
+        f"Function: {function_name}\n"
+        f"Function description: {function_description}\n"
+        f"Parameter: {parameter_name}\n"
+        f"Parameter description: {parameter_description}\n"
+        "Previously extracted parameters (JSON): "
+        f"{json.dumps(relevant_previous_parameters, ensure_ascii=False)}\n"
+        f"User request: {prompt}\n"
+        f"JSON: {prefix}"
+    )
+
+    LOGGER.debug(
+        "String parameter instruction for %s: %s",
+        parameter_name,
+        instruction,
+    )
+
+    input_ids = constraints.tokenizer.encode(instruction)
+    generated_tokens: list[int] = []
+
+    for _ in range(max_new_tokens):
+        logits = model.get_logits_from_input_ids(input_ids)
+        state = constraints.decoder.state
+
+        if state == JSONState.EXPECT_VALUE_START:
+            candidates = {
+                token_id
+                for token_id in constraints.get_allowed_string_tokens()
+                if constraints.get_token_text(token_id) == '"'
+            }
+
+        elif state == JSONState.VALUE_CONTENT:
+            candidates = constraints.get_allowed_string_tokens()
+
+        elif state == JSONState.EXPECT_COMMA:
+            candidates = {
+                token_id
+                for token_id in constraints.vocab_token_ids
+                if constraints.get_token_text(token_id) == ","
+            }
+
+        else:
+            raise ValueError(
+                f"Unexpected JSON state for string: {state}"
+            )
+
+        allowed: set[int] = set()
+
+        for token_id in candidates:
+            if not 0 <= token_id < len(logits):
+                continue
+
+            token_text = constraints.get_token_text(token_id)
+
+            if not token_text:
+                continue
+
+            decoder_copy = copy.deepcopy(constraints.decoder)
+
+            if not decoder_copy.consume_text(token_text):
+                continue
+
+            # The comma terminates the value and moves
+            # the decoder to EXPECT_KEY_START.
+            if state == JSONState.EXPECT_COMMA:
+                if (
+                    token_text == ","
+                    and decoder_copy.state == JSONState.EXPECT_KEY_START
+                ):
+                    allowed.add(token_id)
+
+                continue
+
+            # While generating the string,
+            if decoder_copy.state == JSONState.EXPECT_COMMA:
+                # Do not allow an empty string to be closed immediately.
+                # because empty values are not accepted here.
+                if state == JSONState.EXPECT_VALUE_START:
+                    continue
+
+                # Allow only a token that closes the string.
+                if '"' not in token_text:
+                    continue
+
+            elif decoder_copy.state == JSONState.VALUE_CONTENT:
+                # Allow string-content tokens.
+                pass
+
+            else:
+                continue
+
+            allowed.add(token_id)
+        LOGGER.debug(
+            "Valid string candidates for %s: %d",
+            parameter_name,
+            len(allowed),
+        )
+
+        if not allowed:
+            raise ValueError(
+                "No valid token available for string parameter "
+                f"{parameter_name!r}."
+            )
+
+        next_id = max(
+            allowed,
+            key=lambda token_id: logits[token_id],
+        )
+
+        generated_tokens.append(next_id)
+        input_ids.append(next_id)
+
+        constraints.process_token(
+            next_id,
+            generated_tokens,
+        )
+
+        if constraints.decoder.state == JSONState.EXPECT_KEY_START:
+            break
+
+    if constraints.decoder.state != JSONState.EXPECT_KEY_START:
+        raise ValueError(
+            "String parameter generation incomplete: "
+            f"final state = {constraints.decoder.state}"
+        )
+
+    generated_text = constraints.tokenizer.decode(generated_tokens)
+
+    if not generated_text.endswith(","):
+        raise ValueError(
+            f"Expected a comma delimiter, got: {generated_text!r}"
+        )
+
+    value_text = generated_text[:-1]
+
+    try:
+        value = json.loads(value_text)
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"Invalid string parameter: {value_text!r}"
+        ) from e
+
+    if not isinstance(value, str):
+        raise ValueError(
+            f"Expected a string, got: {value!r}"
+        )
+
+    if (
+        "regex" in parameter_name.lower()
+        or "pattern" in parameter_name.lower()
+    ):
+        value = normalize_regex_parameter(
+            value,
+            prompt,
+            function_description,
+        )
+
+    return value
+
+
+def generate_parameters(
+    model: Small_LLM_Model,
+    prompt: str,
+    function_name: str,
+    parameters: list[tuple[str, ParameterType]],
+    constraints: TokenConstraints,
+    schema: FunctionSchema,
+) -> dict[str, Any]:
+    """Generate parameter values using the runtime-loaded function schema."""
+
+    function_definition = schema.get_function(function_name)
+    if function_definition is None:
+        raise ValueError(f"Unknown function: {function_name}")
+
+    function_description = function_definition.description
+    generated_parameters: dict[str, Any] = {}
+
+    numeric_parameter_count = sum(
+        1
+        for _, parameter_type in parameters
+        if parameter_type in ("number", "int", "integer")
+    )
+
+    numeric_parameter_index = 0
+    numeric_values = extract_numeric_values(prompt)
+    use_explicit_numeric_values = (
+        numeric_parameter_count > 0
+        and len(numeric_values) == numeric_parameter_count
+    )
+
+    for parameter_name, parameter_type in parameters:
+        if parameter_type == "string":
+            value = generate_string_parameter(
+                model,
+                prompt,
+                function_name,
+                parameter_name,
+                constraints,
+                function_description=function_description,
+                parameter_description=(
+                    function_definition.parameters[parameter_name].description
+                ),
+                previous_parameters=generated_parameters,
+            )
+
+        elif parameter_type in ("number", "int", "integer"):
+            generated_value = generate_number_parameter(
+                model,
+                prompt,
+                function_name,
+                parameter_name,
+                constraints,
+                function_description=function_description,
+                parameter_description=(
+                    function_definition.parameters[
+                        parameter_name
+                    ].description
+                ),
+                parameter_index=numeric_parameter_index,
+                parameter_count=numeric_parameter_count,
+                previous_parameters=generated_parameters,
+                expected_value=(
+                    numeric_values[numeric_parameter_index]
+                    if use_explicit_numeric_values
+                    else None
+                ),
+            )
+
+            value = json.loads(generated_value)
+            numeric_parameter_index += 1
+
+        else:
+            raise ValueError(
+                f"Unsupported parameter type: {parameter_type}"
+            )
+
+        generated_parameters[parameter_name] = value
+
+        LOGGER.debug("Generated parameter %s=%r", parameter_name, value)
+
+    return generated_parameters
+
+
+def save_results(
+    results: list[FunctionCallResult],
+    output_path: Path,
+) -> None:
+    """Atomically write completed function calls as a JSON array."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = output_path.with_name(f".{output_path.name}.tmp")
+
+    try:
+        with temporary_path.open("w", encoding="utf-8") as file:
+            json.dump(
+                [result.model_dump() for result in results],
+                file,
+                ensure_ascii=False,
+                indent=2,
+            )
+        temporary_path.replace(output_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def main() -> None:
+    """Load prompts, generate calls, validate them, and save results."""
+    args = parse_args()
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s: %(message)s",
+    )
+
+    LogoGenerator.print_two_tone_logo(
+        first_text="Call me",
+        first_color="yellow",
+        second_text=" Maybe",
+        second_color="cyan",
+        font="slant",
+    )
+
+    schema = FunctionSchema(args.functions_definition)
+    prompts = load_prompts(args.input)
+
+    LOGGER.info("Loading model %s", args.model)
+    model = Small_LLM_Model(model_name=args.model)
+    constraints = TokenConstraints(model, schema)
+    functions_description = schema.get_functions_description()
+
+    results: list[FunctionCallResult] = []
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    save_results(results, output_path)
+    LOGGER.info("Processing %d prompt(s)", len(prompts))
+
+    for index, item in enumerate(prompts, start=1):
+        prompt = item.prompt
+        LOGGER.info("Processing prompt %d/%d: %s", index, len(prompts), prompt)
+        total_start = time.perf_counter()
+
+        try:
+            constraints.reset()
+            identification_start = time.perf_counter()
+            function_name, parameters = identify_function_and_parameters(
+                model,
+                prompt,
+                constraints,
+                functions_description,
+                schema,
+            )
+            identification_time = time.perf_counter() - identification_start
+
+            generation_start = time.perf_counter()
+            generated_parameters = generate_parameters(
+                model,
+                prompt,
+                function_name,
+                parameters,
+                constraints,
+                schema,
+            )
+            generation_time = time.perf_counter() - generation_start
+
+            normalized_parameters = schema.normalize_parameters(
+                function_name,
+                generated_parameters,
+            )
+            function_result = FunctionCallResult(
+                prompt=prompt,
+                name=function_name,
+                parameters=normalized_parameters,
+            )
+            results.append(function_result)
+            save_results(results, output_path)
+
+            LOGGER.info(
+                "Generated call: %s",
+                json.dumps(
+                    function_result.model_dump(),
+                    ensure_ascii=False,
+                ),
+            )
+            LOGGER.info(
+                "Timings: identification=%.3fs generation=%.3fs total=%.3fs",
+                identification_time,
+                generation_time,
+                time.perf_counter() - total_start,
+            )
+
+        except (ValueError, TypeError, KeyError):
+            LOGGER.exception("Failed to process prompt %r", prompt)
+            raise
+
+    save_results(results, output_path)
+
+    LOGGER.info(
+        "Completed %d prompt(s). Results saved to %s.",
+        len(results),
+        output_path,
+    )
+
+
+if __name__ == "__main__":
+    main()
