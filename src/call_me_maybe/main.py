@@ -262,6 +262,36 @@ def prepare_parameter_context(
         )
 
 
+def extract_explicit_replacement(prompt: str) -> str | None:
+    """Extract an explicitly specified literal replacement value."""
+
+    marker = re.search(r"\b(?:with|by)\s+", prompt, re.IGNORECASE)
+
+    if marker is None:
+        return None
+
+    remaining = prompt[marker.end():].strip()
+
+    quoted_value = re.match(
+        r"""(["'])(.*?)\1""",
+        remaining,
+        re.DOTALL,
+    )
+
+    if quoted_value is not None:
+        return quoted_value.group(2)
+
+    literal_value = re.match(
+        r"\b([A-Z][A-Z0-9_-]*)\b",
+        remaining,
+    )
+
+    if literal_value is not None:
+        return literal_value.group(1)
+
+    return None
+
+
 def normalize_regex_parameter(
     value: str,
     prompt: str,
@@ -540,6 +570,12 @@ def generate_string_parameter(
         or "replacement" in parameter_description.lower()
     )
 
+    if is_replacement_parameter:
+        explicit_replacement = extract_explicit_replacement(prompt)
+
+        if explicit_replacement is not None:
+            return explicit_replacement
+
     relevant_previous_parameters = (
         {}
         if is_replacement_parameter
@@ -577,11 +613,10 @@ def generate_string_parameter(
         "- Build the pattern dynamically from the requested target.\n"
         "- Use character classes for sets of characters and quantifiers "
         "for repeated characters or sequences.\n"
-        "- Use standard regex syntax to represent the requested "
-        "target. Construct the pattern from the user's actual request, "
-        "not from examples or unrelated text.\n"
-        "- Syntax examples only: digit sequences can use /[0-9]+/g; "
-        "literal words can use /cat/gi.\n"
+        "- Use standard regex syntax to represent the requested target.\n"
+        "- Construct the pattern exclusively from the target specified "
+        "in the user's actual request and the source text.\n"
+        "- Never reuse a pattern from an example or an unrelated context.\n"
 
         "- When the request says all or every occurrence, use the global "
         "flag g.\n"
@@ -718,6 +753,40 @@ def generate_string_parameter(
                 f"{parameter_name!r}."
             )
 
+        if "regex" in parameter_name.lower() and len(generated_tokens) < 20:
+            top_candidates = sorted(
+                allowed,
+                key=lambda token_id: logits[token_id],
+                reverse=True,
+            )[:10]
+
+            LOGGER.warning(
+                "REGEX STEP %d | TOP TOKENS: %s",
+                len(generated_tokens),
+                [
+                    (
+                        repr(constraints.get_token_text(token_id)),
+                        float(logits[token_id]),
+                    )
+                    for token_id in top_candidates
+                ],
+            )
+
+            quote_candidates = [
+                token_id
+                for token_id in allowed
+                if constraints.get_token_text(token_id) == '"'
+            ]
+
+            LOGGER.warning(
+                "REGEX CLOSING QUOTE | allowed=%s | scores=%s",
+                bool(quote_candidates),
+                [
+                    float(logits[token_id])
+                    for token_id in quote_candidates
+                ],
+            )
+
         next_id = max(
             allowed,
             key=lambda token_id: logits[token_id],
@@ -735,9 +804,14 @@ def generate_string_parameter(
             break
 
     if constraints.decoder.state != JSONState.EXPECT_KEY_START:
+        partial_output = constraints.tokenizer.decode(generated_tokens)
         raise ValueError(
             "String parameter generation incomplete: "
-            f"final state = {constraints.decoder.state}"
+            f"parameter={parameter_name!r}, "
+            f"tokens_generated={len(generated_tokens)}, "
+            f"max_new_tokens={max_new_tokens}, "
+            f"final_state={constraints.decoder.state}, "
+            f"partial_output={partial_output!r}"
         )
 
     generated_text = constraints.tokenizer.decode(generated_tokens)

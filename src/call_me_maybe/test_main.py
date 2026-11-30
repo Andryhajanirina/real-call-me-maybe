@@ -271,6 +271,42 @@ def test_regex_normalization_for_multiple_word_matches() -> None:
     assert result == "/cat/gi"
 
 
+def test_extract_explicit_replacement_with_uppercase_value() -> None:
+    """Test extraction of an explicitly stated uppercase replacement."""
+    from call_me_maybe.main import extract_explicit_replacement
+
+    assert (
+        extract_explicit_replacement(
+            "Replace all numbers in the source text with NUMBERS."
+        )
+        == "NUMBERS"
+    )
+
+
+def test_extract_explicit_replacement_with_quoted_value() -> None:
+    """Test extraction of a quoted replacement value."""
+    from call_me_maybe.main import extract_explicit_replacement
+
+    assert (
+        extract_explicit_replacement(
+            "Replace every occurrence of cat with 'dog'."
+        )
+        == "dog"
+    )
+
+
+def test_extract_explicit_replacement_without_explicit_value() -> None:
+    """Test that no replacement is extracted when none is explicit."""
+    from call_me_maybe.main import extract_explicit_replacement
+
+    assert (
+        extract_explicit_replacement(
+            "Replace all vowels in the source text."
+        )
+        is None
+    )
+
+
 class CharacterTokenizer:
     """Provide a one-character-per-token tokenizer for numeric unit tests."""
 
@@ -425,3 +461,15 @@ def test_identify_function_uses_dynamic_token_limit(
 
     assert result == function_name
     assert fake_model.position == len(token_ids)
+
+
+def test_extract_explicit_replacement_ignores_symbol_names() -> None:
+    """Do not treat a symbol name as a literal replacement value."""
+    from call_me_maybe.main import extract_explicit_replacement
+
+    assert (
+        extract_explicit_replacement(
+            "Replace all vowels in the source text with asterisks."
+        )
+        is None
+    )
