@@ -247,6 +247,20 @@ def test_regex_normalization_for_digit_replacement() -> None:
     assert result == r"/[0-9]+/g"
 
 
+def test_repeated_regex_alternative_can_be_closed_early() -> None:
+    """Detect a model repeating an identical regex alternative."""
+
+    from call_me_maybe.main import extract_repeated_regex_alternative
+
+    assert (
+        extract_repeated_regex_alternative(
+            r"[0-9]+(?=\\d+)|[0-9]+(?=\\d+)|"
+        )
+        == r"[0-9]+(?=\\d+)"
+    )
+    assert extract_repeated_regex_alternative("[0-9]+|[a-z]+") is None
+
+
 def test_regex_normalization_removes_unmatched_lookahead() -> None:
     """Prefer a simpler pattern when it matches more source text."""
 
