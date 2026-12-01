@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import cast
+import shutil
 
 import pyfiglet
 
@@ -71,15 +72,44 @@ class LogoGenerator:
         second_color: str,
         font: str = "standard",
         margin_top: int = 0,
-        width: int = 50,
+        width: int | None = None,
     ) -> None:
         """Print two adjacent text segments using separate colors."""
-        first_lines = cls._get_cleaned_lines(first_text, font)
-        second_lines = cls._get_cleaned_lines(second_text, font)
+        terminal_width = width or shutil.get_terminal_size(
+            (80, 24)
+        ).columns
+        selected_font = font
+        first_lines = cls._get_cleaned_lines(first_text, selected_font)
+        second_lines = cls._get_cleaned_lines(second_text, selected_font)
 
-        height = max(len(first_lines), len(second_lines))
         first_width = max((len(line) for line in first_lines), default=0)
         second_width = max((len(line) for line in second_lines), default=0)
+        if first_width + second_width > terminal_width:
+            selected_font = "small"
+            first_lines = cls._get_cleaned_lines(first_text, selected_font)
+            second_lines = cls._get_cleaned_lines(second_text, selected_font)
+            first_width = max(
+                (len(line) for line in first_lines),
+                default=0,
+            )
+            second_width = max(
+                (len(line) for line in second_lines),
+                default=0,
+            )
+        if first_width + second_width > terminal_width:
+            selected_font = "mini"
+            first_lines = cls._get_cleaned_lines(first_text, selected_font)
+            second_lines = cls._get_cleaned_lines(second_text, selected_font)
+            first_width = max(
+                (len(line) for line in first_lines),
+                default=0,
+            )
+            second_width = max(
+                (len(line) for line in second_lines),
+                default=0,
+            )
+
+        height = max(len(first_lines), len(second_lines))
 
         first_lines.extend(
             [" " * first_width] * (height - len(first_lines))
@@ -99,7 +129,7 @@ class LogoGenerator:
         reset = cls.COLORS["default"]
         left_padding = " " * max(
             0,
-            (width - first_width - second_width) // 2,
+            (terminal_width - first_width - second_width) // 2,
         )
 
         output = [
@@ -107,4 +137,4 @@ class LogoGenerator:
             f"{color_b}{right}{reset}"
             for left, right in zip(first_lines, second_lines)
         ]
-        print("\\n" * max(0, margin_top) + "\\n".join(output))
+        print("\n" * max(0, margin_top) + "\n".join(output))
