@@ -328,6 +328,19 @@ def extract_quoted_texts(prompt: str) -> list[str]:
     ]
 
 
+def extract_repeated_word_target(
+    pattern: str,
+    prompt: str,
+) -> str | None:
+    """Identify a repeated wildcard pattern for a singular word target."""
+
+    if not re.search(r"\bword\b", prompt, re.IGNORECASE):
+        return None
+
+    match = re.fullmatch(r"([\w-]+)(?:\.\*\1)+", pattern)
+    return match.group(1) if match is not None else None
+
+
 def simplify_redundant_regex(pattern: str, prompt: str) -> str:
     """Remove redundant constructs when the source text proves they fail."""
 
@@ -860,6 +873,37 @@ def generate_string_parameter(
             next_id,
             generated_tokens,
         )
+
+        if (
+            constraints.decoder.state == JSONState.VALUE_CONTENT
+            and (
+                "regex" in parameter_name.lower()
+                or "pattern" in parameter_name.lower()
+            )
+        ):
+            partial_output = constraints.tokenizer.decode(generated_tokens)
+            if partial_output.startswith('"'):
+                repeated_target = extract_repeated_word_target(
+                    partial_output[1:],
+                    prompt,
+                )
+                if repeated_target is not None:
+                    prepare_parameter_context(
+                        constraints,
+                        function_name,
+                        parameter_name,
+                    )
+                    generated_tokens = []
+                    replacement_tokens = constraints.tokenizer.encode(
+                        json.dumps(repeated_target, ensure_ascii=False) + ","
+                    )
+                    for replacement_token in replacement_tokens:
+                        generated_tokens.append(replacement_token)
+                        constraints.process_token(
+                            replacement_token,
+                            generated_tokens,
+                        )
+                    break
 
         if constraints.decoder.state == JSONState.EXPECT_KEY_START:
             break
