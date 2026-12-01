@@ -534,3 +534,45 @@ def test_extract_explicit_replacement_resolves_unicode_symbol_names() -> None:
         )
         == "*"
     )
+
+
+def test_generate_parameters_normalizes_regex_at_orchestration_boundary(
+    monkeypatch: Any,
+) -> None:
+    """Normalize regex strings before storing generated parameters."""
+    from types import SimpleNamespace
+
+    import call_me_maybe.main as main_module
+
+    parameter = SimpleNamespace(description="Regular expression to match.")
+    function_definition = SimpleNamespace(
+        description="Replace vowels in a string.",
+        parameters={"regex": parameter},
+    )
+
+    class FakeSchema:
+        """Provide the function metadata needed by parameter orchestration."""
+
+        def get_function(self, function_name: str) -> Any:
+            assert function_name == "fn_replace"
+            return function_definition
+
+    def generate_raw_regex(*args: Any, **kwargs: Any) -> str:
+        return "/[aeiou]/gi"
+
+    monkeypatch.setattr(
+        main_module,
+        "generate_string_parameter",
+        generate_raw_regex,
+    )
+
+    result = main_module.generate_parameters(
+        cast(Small_LLM_Model, object()),
+        "Replace all vowels in 'Programming is fun' with asterisks.",
+        "fn_replace",
+        [("regex", "string")],
+        cast(Any, object()),
+        cast(Any, FakeSchema()),
+    )
+
+    assert result["regex"] == "/[aeiouy]/gi"
