@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 import regex as regex_engine
 from pathlib import Path
 from typing import Any
@@ -289,6 +290,27 @@ def extract_explicit_replacement(prompt: str) -> str | None:
     if literal_value is not None:
         return literal_value.group(1)
 
+    symbol_name = re.split(
+        r"\b(?:in|for|on)\b",
+        remaining.rstrip(".!?"),
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0].strip()
+    if symbol_name:
+        candidates = [symbol_name.upper()]
+        words = symbol_name.upper().split()
+        if words and words[-1].endswith("S"):
+            words[-1] = words[-1][:-1]
+            candidates.append(" ".join(words))
+
+        for candidate in candidates:
+            try:
+                symbol = unicodedata.lookup(candidate)
+            except KeyError:
+                continue
+            if len(symbol) == 1:
+                return symbol
+
     return None
 
 
@@ -314,28 +336,30 @@ def simplify_redundant_regex(pattern: str, prompt: str) -> str:
 
     if source_text:
         try:
-            matches_source = bool(regex_engine.search(pattern, source_text))
+            original_matches = list(
+                regex_engine.finditer(pattern, source_text)
+            )
         except regex_engine.error:
-            matches_source = False
+            original_matches = []
 
-        if not matches_source:
-            without_lookarounds = re.sub(r"\(\?[=!].*?\)", "", pattern)
-            if without_lookarounds != pattern:
-                try:
-                    if regex_engine.search(without_lookarounds, source_text):
-                        pattern = without_lookarounds
-                except regex_engine.error:
-                    pass
-
-    if re.search(r"\bword\b", prompt, re.IGNORECASE):
-        parts = pattern.split(".*")
-        if (
-            len(parts) > 1
-            and parts[0]
-            and all(part == parts[0] for part in parts)
-            and re.fullmatch(r"[\w-]+", parts[0])
-        ):
-            pattern = parts[0]
+        without_lookarounds = re.sub(r"\(\?[=!].*?\)", "", pattern)
+        if without_lookarounds != pattern:
+            try:
+                simplified_matches = list(
+                    regex_engine.finditer(without_lookarounds, source_text)
+                )
+                original_coverage = sum(
+                    match.end() - match.start()
+                    for match in original_matches
+                )
+                simplified_coverage = sum(
+                    match.end() - match.start()
+                    for match in simplified_matches
+                )
+                if simplified_coverage > original_coverage:
+                    pattern = without_lookarounds
+            except regex_engine.error:
+                pass
 
     return pattern
 
