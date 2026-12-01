@@ -1225,7 +1225,7 @@ def main() -> None:
     LOGGER.info("Processing %d prompt(s)", len(prompts))
     processing_start = time.perf_counter()
 
-    for index, item in enumerate(prompts, start=1):
+    for item in prompts:
         prompt = item.prompt
         total_start = time.perf_counter()
 
