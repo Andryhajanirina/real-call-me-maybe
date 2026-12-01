@@ -256,7 +256,7 @@ def test_repeated_regex_alternative_can_be_closed_early() -> None:
         extract_repeated_regex_alternative(
             r"[0-9]+(?=\\d+)|[0-9]+(?=\\d+)|"
         )
-        == r"[0-9]+(?=\\d+)"
+        == r"[0-9]+(?=\d+)"
     )
     assert extract_repeated_regex_alternative("[0-9]+|[a-z]+") is None
 
