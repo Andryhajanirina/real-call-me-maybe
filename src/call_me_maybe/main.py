@@ -1330,7 +1330,10 @@ def main() -> None:
                 60,
             )
 
-            print(f"{TERMINAL_COLORS['cyan']}Response{TERMINAL_COLORS['reset']}")
+            print(
+                f"{TERMINAL_COLORS['cyan']}Response"
+                f"{TERMINAL_COLORS['reset']}"
+            )
             print(colorize_json(response))
             print()
             print(
