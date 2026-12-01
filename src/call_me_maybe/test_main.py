@@ -247,6 +247,32 @@ def test_regex_normalization_for_digit_replacement() -> None:
     assert result == r"/[0-9]+/g"
 
 
+def test_regex_normalization_removes_lookahead_that_matches_no_source_text() -> None:
+    """Simplify a lookahead when it prevents every match in the source."""
+
+    from call_me_maybe.main import normalize_regex_parameter
+
+    result = normalize_regex_parameter(
+        r"[0-9]+(?=\\s*\\d+)",
+        'Replace all numbers in "Hello 34 I\'m 233 years old" with NUMBERS.',
+    )
+
+    assert result == r"/[0-9]+/g"
+
+
+def test_regex_normalization_collapses_repeated_word_matches() -> None:
+    """Collapse repeated wildcard-separated copies of one requested word."""
+
+    from call_me_maybe.main import normalize_regex_parameter
+
+    result = normalize_regex_parameter(
+        "cat.*cat.*cat",
+        "Substitute the word 'cat' with 'dog' in 'The cat sat on the mat'.",
+    )
+
+    assert result == "/cat/gi"
+
+
 def test_regex_normalization_for_vowel_replacement() -> None:
     """Test regex normalization for vowel replacement."""
     from call_me_maybe.main import normalize_regex_parameter
