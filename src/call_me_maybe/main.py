@@ -341,6 +341,16 @@ def extract_repeated_word_target(
     return match.group(1) if match is not None else None
 
 
+def extract_repeated_regex_alternative(pattern: str) -> str | None:
+    """Return an alternative repeated consecutively in a generated pattern."""
+
+    alternatives = pattern.split("|")
+    for previous, current in zip(alternatives, alternatives[1:]):
+        if previous and previous == current:
+            return current
+    return None
+
+
 def simplify_redundant_regex(pattern: str, prompt: str) -> str:
     """Simplify redundant constructs using observed source-text matches."""
 
@@ -877,11 +887,16 @@ def generate_string_parameter(
         ):
             partial_output = constraints.tokenizer.decode(generated_tokens)
             if partial_output.startswith('"'):
-                repeated_target = extract_repeated_word_target(
-                    partial_output[1:],
+                partial_value = partial_output[1:]
+                replacement_value = extract_repeated_word_target(
+                    partial_value,
                     prompt,
                 )
-                if repeated_target is not None:
+                if replacement_value is None:
+                    replacement_value = (
+                        extract_repeated_regex_alternative(partial_value)
+                    )
+                if replacement_value is not None:
                     prepare_parameter_context(
                         constraints,
                         function_name,
@@ -889,9 +904,9 @@ def generate_string_parameter(
                     )
                     generated_tokens = []
                     replacement_tokens = (
-                        constraints.tokenizer.encode('"')
-                        + constraints.tokenizer.encode(repeated_target)
-                        + constraints.tokenizer.encode('"')
+                        constraints.tokenizer.encode(
+                            json.dumps(replacement_value)
+                        )
                         + constraints.tokenizer.encode(",")
                     )
                     for replacement_token in replacement_tokens:
