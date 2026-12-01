@@ -248,7 +248,7 @@ def test_regex_normalization_for_digit_replacement() -> None:
 
 
 def test_regex_normalization_removes_unmatched_lookahead() -> None:
-    """Prefer a simpler lookahead-free pattern when it matches more source text."""
+    """Prefer a simpler pattern when it matches more source text."""
 
     from call_me_maybe.main import normalize_regex_parameter
 
