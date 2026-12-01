@@ -50,7 +50,6 @@ NUMBER_WORD_PATTERN = re.compile(
 )
 
 
-
 def load_prompts(path: str) -> list[TestInput]:
     """Load prompts from a JSON file."""
     the_path = Path(path)
