@@ -273,10 +273,16 @@ def parse_number_word_group(words: list[str]) -> int | None:
 
 def extract_numeric_arguments(prompt: str) -> list[str]:
     """Extract digit-based and English number-word arguments in text order."""
-    matches: list[tuple[int, int, str]] = [
-        (match.start(), match.end(), match.group(0))
-        for match in NUMBER_PATTERN.finditer(prompt)
-    ]
+    matches: list[tuple[int, int, str]] = []
+    for match in NUMBER_PATTERN.finditer(prompt):
+        value = match.group(0)
+        if value.startswith("+"):
+            value = value[1:]
+        if value.startswith("."):
+            value = f"0{value}"
+        if value.endswith("."):
+            value = f"{value}0"
+        matches.append((match.start(), match.end(), value))
     word_matches = list(NUMBER_WORD_PATTERN.finditer(prompt))
     index = 0
 
