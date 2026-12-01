@@ -1244,6 +1244,13 @@ def main() -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(levelname)s: %(message)s",
     )
+    for logger_name in (
+        "huggingface_hub",
+        "httpx",
+        "httpcore",
+        "transformers",
+    ):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
 
     LogoGenerator.print_two_tone_logo(
         first_text="Call me",
