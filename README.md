@@ -105,6 +105,25 @@ uv run call-me-maybe --verbose
 
 The legacy spelling `--functions_definition` is also accepted.
 
+### Terminal output
+
+For each input prompt, the application displays the request, the generated
+function-call JSON, the time spent on that response, and the cumulative
+processing time:
+
+```text
+Prompt
+What is the sum of -2 and -3?
+Response
+{"prompt":"What is the sum of -2 and -3?","name":"fn_add_numbers","parameters":{"a":-2.0,"b":-3.0}}
+
+Response finished in 10 seconds.
+Running time is 0 minutes and 10 seconds.
+```
+
+The durations above are illustrative; actual timings depend on the model,
+hardware, cache state, and prompt.
+
 ### Environment variables
 
 The `.env.example` file documents the `HF_TOKEN` variable. Do not commit a
