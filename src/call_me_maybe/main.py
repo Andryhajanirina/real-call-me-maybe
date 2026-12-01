@@ -292,6 +292,54 @@ def extract_explicit_replacement(prompt: str) -> str | None:
     return None
 
 
+def extract_quoted_texts(prompt: str) -> list[str]:
+    """Extract quoted text segments from a request in their original order."""
+
+    return [
+        match.group("text")
+        for match in re.finditer(
+            r"""(?P<quote>['"])(?P<text>.*?)(?P=quote)""",
+            prompt,
+            re.DOTALL,
+        )
+        if match.group("text")
+    ]
+
+
+def simplify_redundant_regex(pattern: str, prompt: str) -> str:
+    """Remove redundant constructs when the source text proves they fail."""
+
+    quoted_texts = extract_quoted_texts(prompt)
+    source_text = quoted_texts[-1] if quoted_texts else ""
+
+    if source_text:
+        try:
+            matches_source = bool(regex_engine.search(pattern, source_text))
+        except regex_engine.error:
+            matches_source = False
+
+        if not matches_source:
+            without_lookarounds = re.sub(r"\(\?[=!].*?\)", "", pattern)
+            if without_lookarounds != pattern:
+                try:
+                    if regex_engine.search(without_lookarounds, source_text):
+                        pattern = without_lookarounds
+                except regex_engine.error:
+                    pass
+
+    if re.search(r"\bword\b", prompt, re.IGNORECASE):
+        parts = pattern.split(".*")
+        if (
+            len(parts) > 1
+            and parts[0]
+            and all(part == parts[0] for part in parts)
+            and re.fullmatch(r"[\w-]+", parts[0])
+        ):
+            pattern = parts[0]
+
+    return pattern
+
+
 def normalize_regex_parameter(
     value: str,
     prompt: str,
@@ -318,6 +366,8 @@ def normalize_regex_parameter(
 
     if not pattern:
         raise ValueError("A regular expression pattern cannot be empty.")
+
+    pattern = simplify_redundant_regex(pattern, prompt)
 
     context = f"{prompt} {function_description}".lower()
     explicitly_single = any(
@@ -640,8 +690,11 @@ def generate_string_parameter(
         "the matched text.\n"
         "- Extract this value from the replacement specified in the "
         "user request.\n"
-        "- If the replacement is named as a symbol (for example, "
-        "'asterisk'), return the literal symbol character, not its name.\n"
+        "- When the requested replacement is a symbol, return only the "
+        "symbol character itself.\\n"
+        "- Never use the symbol as Markdown formatting around the source "
+        "text. The replacement is inserted at each match; it does not "
+        "decorate or wrap the complete source text.\\n"
         "- Do not return the source text, the matched text, or a portion "
         "of the original sentence.\n"
         "- Do not return the regex pattern.\n"
