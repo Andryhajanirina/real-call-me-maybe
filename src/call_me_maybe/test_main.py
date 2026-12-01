@@ -260,6 +260,27 @@ def test_regex_normalization_removes_unmatched_lookahead() -> None:
     assert result == r"/[0-9]+/g"
 
 
+def test_repeated_word_pattern_can_be_closed_early() -> None:
+    """Recognize a complete repeated word pattern before generation loops."""
+
+    from call_me_maybe.main import extract_repeated_word_target
+
+    assert (
+        extract_repeated_word_target(
+            "cat.*cat.*cat",
+            "Substitute the word 'cat' with 'dog'.",
+        )
+        == "cat"
+    )
+    assert (
+        extract_repeated_word_target(
+            "cat.*cat",
+            "Match the full sequence in the source text.",
+        )
+        is None
+    )
+
+
 def test_regex_normalization_collapses_repeated_word_matches() -> None:
     """Collapse repeated wildcard-separated copies of one requested word."""
 
