@@ -374,15 +374,9 @@ def simplify_redundant_regex(pattern: str, prompt: str) -> str:
             except regex_engine.error:
                 pass
 
-    if re.search(r"\\bword\\b", prompt, re.IGNORECASE):
-        parts = pattern.split(".*")
-        if (
-            len(parts) > 1
-            and parts[0]
-            and all(part == parts[0] for part in parts)
-            and re.fullmatch(r"[\\w-]+", parts[0])
-        ):
-            pattern = parts[0]
+    repeated_target = extract_repeated_word_target(pattern, prompt)
+    if repeated_target is not None:
+        pattern = repeated_target
 
     return pattern
 
