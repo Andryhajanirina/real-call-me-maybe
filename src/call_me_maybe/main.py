@@ -1229,7 +1229,8 @@ def main() -> None:
         prompt = item.prompt
         total_start = time.perf_counter()
 
-        print("\\nPrompt")
+        print()
+        print("Prompt")
         print(prompt)
 
         try:
@@ -1254,6 +1255,11 @@ def main() -> None:
                 schema,
             )
             generation_time = time.perf_counter() - generation_start
+            LOGGER.debug(
+                "Prompt timings: identification=%.3fs generation=%.3fs",
+                identification_time,
+                generation_time,
+            )
 
             normalized_parameters = schema.normalize_parameters(
                 function_name,
