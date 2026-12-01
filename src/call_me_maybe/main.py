@@ -437,6 +437,9 @@ def normalize_regex_parameter(
     if is_replacement and not explicitly_single and "g" not in flags:
         flags += "g"
 
+    if "i" in flags and not re.search(r"[A-Za-z]", pattern):
+        flags = flags.replace("i", "")
+
     if (
         is_replacement
         and re.search(r"[A-Za-z]", pattern)
