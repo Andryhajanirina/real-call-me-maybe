@@ -342,7 +342,7 @@ def extract_repeated_word_target(
 
 
 def simplify_redundant_regex(pattern: str, prompt: str) -> str:
-    """Remove redundant constructs when the source text proves they fail."""
+    """Simplify redundant constructs using observed source-text matches."""
 
     quoted_texts = extract_quoted_texts(prompt)
     source_text = quoted_texts[-1] if quoted_texts else ""
