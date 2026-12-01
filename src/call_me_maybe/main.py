@@ -1223,11 +1223,14 @@ def main() -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     save_results(results, output_path)
     LOGGER.info("Processing %d prompt(s)", len(prompts))
+    processing_start = time.perf_counter()
 
     for index, item in enumerate(prompts, start=1):
         prompt = item.prompt
-        LOGGER.info("Processing prompt %d/%d: %s", index, len(prompts), prompt)
         total_start = time.perf_counter()
+
+        print("\\nPrompt")
+        print(prompt)
 
         try:
             constraints.reset()
@@ -1264,18 +1267,28 @@ def main() -> None:
             results.append(function_result)
             save_results(results, output_path)
 
-            LOGGER.info(
-                "Generated call: %s",
-                json.dumps(
-                    function_result.model_dump(),
-                    ensure_ascii=False,
-                ),
+            response = json.dumps(
+                function_result.model_dump(),
+                ensure_ascii=False,
+                separators=(",", ":"),
             )
-            LOGGER.info(
-                "Timings: identification=%.3fs generation=%.3fs total=%.3fs",
-                identification_time,
-                generation_time,
-                time.perf_counter() - total_start,
+            response_seconds = round(time.perf_counter() - total_start)
+            running_seconds = round(
+                time.perf_counter() - processing_start
+            )
+            running_minutes, remaining_seconds = divmod(
+                running_seconds,
+                60,
+            )
+
+            print("Response")
+            print(response)
+            print()
+            print(f"Response finished in {response_seconds} seconds.")
+            print(
+                "Running time is "
+                f"{running_minutes} minutes and "
+                f"{remaining_seconds} seconds."
             )
 
         except (ValueError, TypeError, KeyError):
