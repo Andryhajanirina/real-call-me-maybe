@@ -28,6 +28,28 @@ NUMBER_PATTERN = re.compile(
     r"(?:[eE][+-]?[0-9]+)?(?![\w.])"
 )
 
+NUMBER_WORD_VALUES = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
+    "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
+}
+NUMBER_SCALE_VALUES = {
+    "hundred": 100, "thousand": 1_000, "million": 1_000_000,
+}
+NUMBER_WORD_PATTERN = re.compile(
+    r"\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
+    r"eighty|ninety|hundred|thousand|million|and|minus|negative|"
+    r"plus|positive)\\b",
+    re.IGNORECASE,
+)
+
+
 
 def load_prompts(path: str) -> list[TestInput]:
     """Load prompts from a JSON file."""
@@ -229,6 +251,81 @@ def extract_numeric_values(prompt: str) -> list[str]:
             value = f"{value}0"
         values.append(value)
     return values
+
+
+def parse_number_word_group(words: list[str]) -> int | None:
+    """Convert one English cardinal-number phrase to an integer."""
+    total = 0
+    current = 0
+    for word in words:
+        if word == "and":
+            continue
+        if word in NUMBER_WORD_VALUES:
+            current += NUMBER_WORD_VALUES[word]
+        elif word == "hundred":
+            current = max(current, 1) * 100
+        elif word in ("thousand", "million"):
+            total += max(current, 1) * NUMBER_SCALE_VALUES[word]
+            current = 0
+        else:
+            return None
+    return total + current
+
+
+def extract_numeric_arguments(prompt: str) -> list[str]:
+    """Extract digit-based and English number-word arguments in text order."""
+    matches: list[tuple[int, int, str]] = [
+        (match.start(), match.end(), match.group(0))
+        for match in NUMBER_PATTERN.finditer(prompt)
+    ]
+    word_matches = list(NUMBER_WORD_PATTERN.finditer(prompt))
+    index = 0
+
+    while index < len(word_matches):
+        first = word_matches[index]
+        first_word = first.group(0).lower()
+        if first_word in ("and", "hundred", "thousand", "million"):
+            index += 1
+            continue
+
+        sign = 1
+        start = first.start()
+        if first_word in ("minus", "negative", "plus", "positive"):
+            sign = -1 if first_word in ("minus", "negative") else 1
+            index += 1
+            if index >= len(word_matches):
+                break
+            first = word_matches[index]
+            first_word = first.group(0).lower()
+        words = [first_word]
+        end = first.end()
+        previous_word = first_word
+        index += 1
+
+        while index < len(word_matches):
+            candidate = word_matches[index]
+            candidate_word = candidate.group(0).lower()
+            if candidate.start() > end + 2:
+                break
+            if candidate_word == "and":
+                if previous_word not in NUMBER_SCALE_VALUES:
+                    break
+            elif (
+                candidate_word not in NUMBER_WORD_VALUES
+                and candidate_word not in NUMBER_SCALE_VALUES
+            ):
+                break
+            words.append(candidate_word)
+            previous_word = candidate_word
+            end = candidate.end()
+            index += 1
+
+        parsed = parse_number_word_group(words)
+        if parsed is not None:
+            matches.append((start, end, str(sign * parsed)))
+
+    matches.sort(key=lambda item: item[0])
+    return [value for _, _, value in matches]
 
 
 def prepare_parameter_context(
@@ -1001,7 +1098,7 @@ def generate_parameters(
     )
 
     numeric_parameter_index = 0
-    numeric_values = extract_numeric_values(prompt)
+    numeric_values = extract_numeric_arguments(prompt)
     use_explicit_numeric_values = (
         numeric_parameter_count > 0
         and len(numeric_values) == numeric_parameter_count
