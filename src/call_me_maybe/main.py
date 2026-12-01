@@ -1022,6 +1022,16 @@ def generate_parameters(
                 previous_parameters=generated_parameters,
             )
 
+            if (
+                "regex" in parameter_name.lower()
+                or "pattern" in parameter_name.lower()
+            ):
+                value = normalize_regex_parameter(
+                    value,
+                    prompt,
+                    function_description,
+                )
+
         elif parameter_type in ("number", "int", "integer"):
             generated_value = generate_number_parameter(
                 model,
