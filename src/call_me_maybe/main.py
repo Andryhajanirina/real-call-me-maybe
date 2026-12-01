@@ -627,8 +627,13 @@ def generate_string_parameter(
         "- Write the pattern only once. The global flag handles repeated "
         "occurrences.\n"
         "- Never enumerate occurrences or unrelated whitespace characters.\n"
-        "- Avoid unnecessary groups, captures, boundaries, alternatives, "
-        "and flags.\n\n"
+        "- Prefer the shortest pattern that directly matches the requested "
+        "target.\n"
+        "- Do not add lookaheads, lookbehinds, captures, or alternatives "
+        "unless they are required to express the target.\n"
+        "- Do not repeat equivalent matching branches; one pattern with "
+        "the appropriate flags must handle repeated occurrences.\n"
+        "- Avoid unnecessary groups, boundaries, alternatives, and flags.\n\n"
 
         "REPLACEMENT PARAMETERS:\n"
         "- Return ONLY the new text that must be inserted in place of "
@@ -751,40 +756,6 @@ def generate_string_parameter(
             raise ValueError(
                 "No valid token available for string parameter "
                 f"{parameter_name!r}."
-            )
-
-        if "regex" in parameter_name.lower() and len(generated_tokens) < 20:
-            top_candidates = sorted(
-                allowed,
-                key=lambda token_id: logits[token_id],
-                reverse=True,
-            )[:10]
-
-            LOGGER.warning(
-                "REGEX STEP %d | TOP TOKENS: %s",
-                len(generated_tokens),
-                [
-                    (
-                        repr(constraints.get_token_text(token_id)),
-                        float(logits[token_id]),
-                    )
-                    for token_id in top_candidates
-                ],
-            )
-
-            quote_candidates = [
-                token_id
-                for token_id in allowed
-                if constraints.get_token_text(token_id) == '"'
-            ]
-
-            LOGGER.warning(
-                "REGEX CLOSING QUOTE | allowed=%s | scores=%s",
-                bool(quote_candidates),
-                [
-                    float(logits[token_id])
-                    for token_id in quote_candidates
-                ],
             )
 
         next_id = max(
