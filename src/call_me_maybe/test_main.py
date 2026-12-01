@@ -608,7 +608,6 @@ def test_generate_parameters_normalizes_regex_at_orchestration_boundary(
     assert result["regex"] == "/[aeiouy]/gi"
 
 
-
 def test_colorize_json_applies_terminal_colors() -> None:
     """Color JSON keys, string values, numbers, and punctuation."""
     from call_me_maybe.main import TERMINAL_COLORS, colorize_json
