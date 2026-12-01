@@ -347,7 +347,11 @@ def extract_repeated_regex_alternative(pattern: str) -> str | None:
     alternatives = pattern.split("|")
     for previous, current in zip(alternatives, alternatives[1:]):
         if previous and previous == current:
-            return current
+            try:
+                decoded = json.loads(f'"{current}"')
+            except json.JSONDecodeError:
+                return None
+            return decoded if isinstance(decoded, str) else None
     return None
 
 
