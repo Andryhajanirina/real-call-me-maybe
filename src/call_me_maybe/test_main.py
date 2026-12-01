@@ -253,7 +253,7 @@ def test_regex_normalization_removes_unmatched_lookahead() -> None:
     from call_me_maybe.main import normalize_regex_parameter
 
     result = normalize_regex_parameter(
-        r"[0-9]+(?=\\s*\\d+)",
+        r"[0-9]+(?=\s*\d+)",
         'Replace all numbers in "Hello 34 I\'m 233 years old" with NUMBERS.',
     )
 
