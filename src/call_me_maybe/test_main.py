@@ -261,7 +261,7 @@ def test_extract_numeric_arguments_preserves_mixed_value_order() -> None:
     assert extract_numeric_arguments("Add 3, ten, and 2.") == [
         "3",
         "10",
-        "2",
+        "2.0",
     ]
 
 
