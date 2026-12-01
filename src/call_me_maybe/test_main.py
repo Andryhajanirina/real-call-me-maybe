@@ -489,13 +489,13 @@ def test_identify_function_uses_dynamic_token_limit(
     assert fake_model.position == len(token_ids)
 
 
-def test_extract_explicit_replacement_ignores_symbol_names() -> None:
-    """Do not treat a symbol name as a literal replacement value."""
+def test_extract_explicit_replacement_resolves_unicode_symbol_names() -> None:
+    """Resolve a named replacement symbol through Unicode character names."""
     from call_me_maybe.main import extract_explicit_replacement
 
     assert (
         extract_explicit_replacement(
             "Replace all vowels in the source text with asterisks."
         )
-        is None
+        == "*"
     )
