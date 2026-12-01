@@ -235,6 +235,36 @@ def test_extract_numeric_values_does_not_parse_number_words() -> None:
     assert extract_numeric_values("Add ten and two") == []
 
 
+def test_extract_numeric_arguments_separates_conjoined_cardinals() -> None:
+    """Treat independent number words joined by 'and' as separate values."""
+    from call_me_maybe.main import extract_numeric_arguments
+
+    assert extract_numeric_arguments("What is the sum of ten and two?") == [
+        "10",
+        "2",
+    ]
+
+
+def test_extract_numeric_arguments_parses_compound_cardinals() -> None:
+    """Keep number words joined by a scale word in one numeric value."""
+    from call_me_maybe.main import extract_numeric_arguments
+
+    assert extract_numeric_arguments(
+        "Add one hundred and twenty five to twenty-one."
+    ) == ["125", "21"]
+
+
+def test_extract_numeric_arguments_preserves_mixed_value_order() -> None:
+    """Preserve source order when digits and number words are mixed."""
+    from call_me_maybe.main import extract_numeric_arguments
+
+    assert extract_numeric_arguments("Add 3, ten, and 2.") == [
+        "3",
+        "10",
+        "2",
+    ]
+
+
 def test_regex_normalization_for_digit_replacement() -> None:
     """Test regex normalization for digit replacement."""
     from call_me_maybe.main import normalize_regex_parameter
