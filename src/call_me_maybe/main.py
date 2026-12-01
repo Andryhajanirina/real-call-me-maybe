@@ -894,8 +894,11 @@ def generate_string_parameter(
                         parameter_name,
                     )
                     generated_tokens = []
-                    replacement_tokens = constraints.tokenizer.encode(
-                        json.dumps(repeated_target, ensure_ascii=False) + ","
+                    replacement_tokens = (
+                        constraints.tokenizer.encode('"')
+                        + constraints.tokenizer.encode(repeated_target)
+                        + constraints.tokenizer.encode('"')
+                        + constraints.tokenizer.encode(",")
                     )
                     for replacement_token in replacement_tokens:
                         generated_tokens.append(replacement_token)
