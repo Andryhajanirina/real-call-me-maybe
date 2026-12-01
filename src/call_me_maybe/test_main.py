@@ -247,7 +247,7 @@ def test_regex_normalization_for_digit_replacement() -> None:
     assert result == r"/[0-9]+/g"
 
 
-def test_regex_normalization_removes_lookahead_that_matches_no_source_text() -> None:
+def test_regex_normalization_removes_unmatched_lookahead() -> None:
     """Simplify a lookahead when it prevents every match in the source."""
 
     from call_me_maybe.main import normalize_regex_parameter
