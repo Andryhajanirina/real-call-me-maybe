@@ -313,7 +313,7 @@ def test_regex_normalization_for_vowel_replacement() -> None:
     from call_me_maybe.main import normalize_regex_parameter
 
     result = normalize_regex_parameter(
-        "[aeiouy]",
+        "[aeiou]",
         "Replace all vowels in the source text with asterisks.",
     )
 
