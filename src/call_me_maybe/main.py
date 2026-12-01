@@ -23,6 +23,49 @@ from .token_constraints import TokenConstraints
 
 LOGGER = logging.getLogger(__name__)
 
+TERMINAL_COLORS = {
+    "reset": "\033[0m",
+    "yellow": "\033[33m",
+    "cyan": "\033[36m",
+    "green": "\033[32m",
+    "magenta": "\033[35m",
+    "white": "\033[37m",
+}
+
+
+def colorize_json(response: str) -> str:
+    """Add terminal colors to JSON keys, values, and punctuation."""
+    token_pattern = re.compile(
+        r'"(?:\\.|[^"\\])*"|'
+        r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|'
+        r'true|false|null|[{}\[\],:]'
+    )
+    parts: list[str] = []
+    position = 0
+
+    for match in token_pattern.finditer(response):
+        parts.append(response[position:match.start()])
+        token = match.group(0)
+
+        if token.startswith('"'):
+            is_key = response[match.end():].lstrip().startswith(":")
+            color = "cyan" if is_key else "green"
+        elif token in ("true", "false", "null"):
+            color = "magenta"
+        elif token[0] in "-0123456789":
+            color = "yellow"
+        else:
+            color = "white"
+
+        parts.append(
+            f"{TERMINAL_COLORS[color]}{token}{TERMINAL_COLORS['reset']}"
+        )
+        position = match.end()
+
+    parts.append(response[position:])
+    return "".join(parts)
+
+
 NUMBER_PATTERN = re.compile(
     r"(?<![\w.])[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
     r"(?:[eE][+-]?[0-9]+)?(?![\w.])"
@@ -1230,8 +1273,8 @@ def main() -> None:
         total_start = time.perf_counter()
 
         print()
-        print("Prompt")
-        print(prompt)
+        print(f"{TERMINAL_COLORS['yellow']}Prompt{TERMINAL_COLORS['reset']}")
+        print(f"{TERMINAL_COLORS['white']}{prompt}{TERMINAL_COLORS['reset']}")
 
         try:
             constraints.reset()
@@ -1287,14 +1330,18 @@ def main() -> None:
                 60,
             )
 
-            print("Response")
-            print(response)
+            print(f"{TERMINAL_COLORS['cyan']}Response{TERMINAL_COLORS['reset']}")
+            print(colorize_json(response))
             print()
-            print(f"Response finished in {response_seconds} seconds.")
             print(
-                "Running time is "
+                f"{TERMINAL_COLORS['green']}Response finished in "
+                f"{response_seconds} seconds.{TERMINAL_COLORS['reset']}"
+            )
+            print(
+                f"{TERMINAL_COLORS['yellow']}Running time is "
                 f"{running_minutes} minutes and "
                 f"{remaining_seconds} seconds."
+                f"{TERMINAL_COLORS['reset']}"
             )
 
         except (ValueError, TypeError, KeyError):
