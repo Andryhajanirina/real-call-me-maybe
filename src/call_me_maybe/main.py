@@ -41,11 +41,11 @@ NUMBER_SCALE_VALUES = {
     "hundred": 100, "thousand": 1_000, "million": 1_000_000,
 }
 NUMBER_WORD_PATTERN = re.compile(
-    r"\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
     r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
     r"eighty|ninety|hundred|thousand|million|and|minus|negative|"
-    r"plus|positive)\\b",
+    r"plus|positive)\b",
     re.IGNORECASE,
 )
 
