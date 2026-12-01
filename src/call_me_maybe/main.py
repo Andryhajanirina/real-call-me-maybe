@@ -425,6 +425,14 @@ def normalize_regex_parameter(
     pattern = simplify_redundant_regex(pattern, prompt)
 
     context = f"{prompt} {function_description}".lower()
+    if "vowel" in context:
+        vowel_class = re.fullmatch(r"\[([aeiou]+)\]", pattern, re.IGNORECASE)
+        if (
+            vowel_class is not None
+            and set(vowel_class.group(1).lower()) == set("aeiou")
+        ):
+            pattern = f"[{vowel_class.group(1)}y]"
+
     explicitly_single = any(
         phrase in context
         for phrase in (
