@@ -43,7 +43,7 @@ install:
 	@echo "$(WARN_COLOR)║                                                                ║"
 	@echo "$(WARN_COLOR)╚════════════════════════════════════════════════════════════════╝"
 	@echo
-	$(UV) sync --dev --locked
+	$(UV) sync
 
 run:
 	@if [ -f .env ]; then \
