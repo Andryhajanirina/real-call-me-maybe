@@ -1,5 +1,7 @@
 """Tests for command-line argument parsing."""
 
+from pathlib import Path
+
 from call_me_maybe.parsing import parse_args
 
 
@@ -35,7 +37,7 @@ def test_parse_args_keeps_legacy_schema_option() -> None:
     assert args.functions_definition == "schema.json"
 
 
-def test_load_json_file_rejects_missing_file(tmp_path) -> None:
+def test_load_json_file_rejects_missing_file(tmp_path: Path) -> None:
     """Report a clear error when the requested JSON file is missing."""
     import pytest
 
@@ -45,7 +47,7 @@ def test_load_json_file_rejects_missing_file(tmp_path) -> None:
         load_json_file(tmp_path / "missing.json", "Input file")
 
 
-def test_load_json_file_rejects_non_json_extension(tmp_path) -> None:
+def test_load_json_file_rejects_non_json_extension(tmp_path: Path) -> None:
     """Require JSON files to use the .json extension."""
     import pytest
 
@@ -58,7 +60,7 @@ def test_load_json_file_rejects_non_json_extension(tmp_path) -> None:
         load_json_file(path, "Input file")
 
 
-def test_load_json_file_rejects_malformed_json(tmp_path) -> None:
+def test_load_json_file_rejects_malformed_json(tmp_path: Path) -> None:
     """Report invalid JSON with its line and column."""
     import pytest
 
@@ -71,7 +73,7 @@ def test_load_json_file_rejects_malformed_json(tmp_path) -> None:
         load_json_file(path, "Input file")
 
 
-def test_load_json_file_rejects_invalid_utf8(tmp_path) -> None:
+def test_load_json_file_rejects_invalid_utf8(tmp_path: Path) -> None:
     """Report files that cannot be decoded as UTF-8."""
     import pytest
 
@@ -84,7 +86,7 @@ def test_load_json_file_rejects_invalid_utf8(tmp_path) -> None:
         load_json_file(path, "Input file")
 
 
-def test_load_json_file_accepts_valid_json(tmp_path) -> None:
+def test_load_json_file_accepts_valid_json(tmp_path: Path) -> None:
     """Read a valid JSON file."""
     from call_me_maybe.parsing import load_json_file
 
