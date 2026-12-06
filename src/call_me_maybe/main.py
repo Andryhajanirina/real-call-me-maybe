@@ -1246,7 +1246,7 @@ def main() -> None:
         schema = FunctionSchema(args.functions_definition)
         prompts = load_prompts(args.input)
     except ValueError as error:
-        LOGGER.error("Error: %s", error)
+        LOGGER.error("%s", error)
         raise SystemExit(1) from None
 
     LogoGenerator.print_two_tone_logo(
