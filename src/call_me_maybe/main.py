@@ -1242,6 +1242,13 @@ def main() -> None:
     ):
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
+    try:
+        schema = FunctionSchema(args.functions_definition)
+        prompts = load_prompts(args.input)
+    except ValueError as error:
+        LOGGER.error("Error: %s", error)
+        raise SystemExit(1) from None
+
     LogoGenerator.print_two_tone_logo(
         first_text="Call me",
         first_color="yellow",
@@ -1249,9 +1256,6 @@ def main() -> None:
         second_color="cyan",
         font="slant",
     )
-
-    schema = FunctionSchema(args.functions_definition)
-    prompts = load_prompts(args.input)
 
     LOGGER.info("Loading model %s", args.model)
     model = Small_LLM_Model(model_name=args.model)
