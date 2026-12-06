@@ -40,12 +40,17 @@ test:
 	$(UV) run --locked pytest -q src/call_me_maybe
 
 lint:
-	$(UV) run --locked flake8 src/call_me_maybe
-	MYPYPATH=llm_sdk $(UV) run --locked mypy src/call_me_maybe --config-file mypy.ini
+	$(UV) run --locked flake8 .
+	$(UV) run --locked mypy . \
+		--warn-return-any \
+		--warn-unused-ignores \
+		--ignore-missing-imports \
+		--disallow-untyped-defs \
+		--check-untyped-defs
 
 lint-strict:
-	$(UV) run --locked flake8 src/call_me_maybe
-	MYPYPATH=llm_sdk $(UV) run --locked mypy src/call_me_maybe --strict --config-file mypy.ini
+	$(UV) run --locked flake8 .
+	$(UV) run --locked mypy . --strict
 
 clean:
 	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
