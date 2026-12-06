@@ -6,6 +6,18 @@ from pathlib import Path
 from collections.abc import Sequence
 
 
+def validate_json_output(path: str) -> str:
+    """Validate that the output file has a .json extension."""
+    output_path = Path(path)
+
+    if output_path.suffix.lower() != ".json":
+        raise ValueError(
+            f"Output file must have a .json extension: {path}"
+        )
+
+    return path
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse input paths, model selection, and logging options."""
     parser = argparse.ArgumentParser(
@@ -28,6 +40,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--output",
+        type=validate_json_output,
         default="data/output/function_calling_results.json",
         help="Path where generated function calls will be saved.",
     )
