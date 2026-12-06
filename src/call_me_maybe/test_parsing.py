@@ -33,3 +33,65 @@ def test_parse_args_keeps_legacy_schema_option() -> None:
     """Test compatibility with the legacy underscore option."""
     args = parse_args(["--functions_definition", "schema.json"])
     assert args.functions_definition == "schema.json"
+
+
+
+def test_load_json_file_rejects_missing_file(tmp_path) -> None:
+    """Report a clear error when the requested JSON file is missing."""
+    import pytest
+
+    from call_me_maybe.parsing import load_json_file
+
+    with pytest.raises(ValueError, match="not found"):
+        load_json_file(tmp_path / "missing.json", "Input file")
+
+
+def test_load_json_file_rejects_non_json_extension(tmp_path) -> None:
+    """Require JSON files to use the .json extension."""
+    import pytest
+
+    from call_me_maybe.parsing import load_json_file
+
+    path = tmp_path / "prompts.txt"
+    path.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="'.json' extension"):
+        load_json_file(path, "Input file")
+
+
+def test_load_json_file_rejects_malformed_json(tmp_path) -> None:
+    """Report invalid JSON with its line and column."""
+    import pytest
+
+    from call_me_maybe.parsing import load_json_file
+
+    path = tmp_path / "prompts.json"
+    path.write_text('{"prompt": }', encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"Invalid JSON.*line 1, column"):
+        load_json_file(path, "Input file")
+
+
+def test_load_json_file_rejects_invalid_utf8(tmp_path) -> None:
+    """Report files that cannot be decoded as UTF-8."""
+    import pytest
+
+    from call_me_maybe.parsing import load_json_file
+
+    path = tmp_path / "prompts.json"
+    path.write_bytes(b"\xff")
+
+    with pytest.raises(ValueError, match="not valid UTF-8"):
+        load_json_file(path, "Input file")
+
+
+def test_load_json_file_accepts_valid_json(tmp_path) -> None:
+    """Read a valid JSON file."""
+    import json
+
+    from call_me_maybe.parsing import load_json_file
+
+    path = tmp_path / "prompts.json"
+    path.write_text('[{"prompt":"Hello"}]', encoding="utf-8")
+
+    assert load_json_file(path, "Input file") == [{"prompt": "Hello"}]
