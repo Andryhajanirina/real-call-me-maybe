@@ -287,7 +287,7 @@ def test_escaped_quote_in_key(
 
     assert decoder.consume_char("\\")
     assert decoder.consume_char('"')
-    assert decoder.state == JSONState.KEY_CONTENT
+    assert decoder.state.name == "KEY_CONTENT"
 
 
 def test_number_exponent(
@@ -343,7 +343,7 @@ def test_number_completion_state(
 
     decoder.state = JSONState.EXPECT_VALUE_START
     assert decoder.consume_char("1")
-    assert decoder.state == JSONState.VALUE_NUMBER
+    assert decoder.state.name == "VALUE_NUMBER"
 
     decoder.state = JSONState.EXPECT_EXPONENT
     assert decoder.consume_char("3")
