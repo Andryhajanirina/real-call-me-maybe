@@ -17,7 +17,7 @@ from .font_logo import LogoGenerator
 from .function_schema import FunctionSchema
 from .json_state import JSONState
 from .models import FunctionCallResult, TestInput, ParameterType
-from .parsing import parse_args
+from .parsing import load_json_file, parse_args
 from .token_constraints import TokenConstraints
 
 
@@ -94,31 +94,21 @@ NUMBER_WORD_PATTERN = re.compile(
 
 
 def load_prompts(path: str) -> list[TestInput]:
-    """Load prompts from a JSON file."""
-    the_path = Path(path)
-    try:
-        with the_path.open("r", encoding="utf-8") as file:
-            data = json.load(file)
-    except FileNotFoundError as e:
-        raise ValueError(f"Function calling file not found: {the_path}") from e
-    except OSError as e:
-        raise ValueError(f"Unable to read input file: {the_path}") from e
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"Invalid JSON in function calling file: {the_path}"
-        ) from e
+    """Load and validate prompts from a JSON file."""
+    data = load_json_file(path, "Function calling input file")
 
     if not isinstance(data, list):
         raise ValueError(
-            f"Function calling file must contain a JSON list: {the_path}"
+            f"Function calling input file must contain a JSON list: {path}"
         )
 
     try:
         return [TestInput.model_validate(item) for item in data]
-    except ValidationError as e:
+    except ValidationError as error:
         raise ValueError(
-            f"Invalid prompt data in function calling file: {the_path}: {e}"
-        ) from e
+            f"Invalid prompt data in function calling input file: "
+            f"{path}: {error}"
+        ) from error
 
 
 def _get_tokens_by_text(
