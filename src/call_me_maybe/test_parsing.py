@@ -35,7 +35,6 @@ def test_parse_args_keeps_legacy_schema_option() -> None:
     assert args.functions_definition == "schema.json"
 
 
-
 def test_load_json_file_rejects_missing_file(tmp_path) -> None:
     """Report a clear error when the requested JSON file is missing."""
     import pytest
