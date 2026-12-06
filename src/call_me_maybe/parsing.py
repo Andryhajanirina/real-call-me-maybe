@@ -48,7 +48,6 @@ if __name__ == "__main__":
     print(parse_args())
 
 
-
 def load_json_file(path: str | Path, description: str) -> object:
     """Read a required UTF-8 JSON file with clear validation errors."""
     file_path = Path(path)
