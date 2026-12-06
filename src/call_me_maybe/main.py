@@ -29,6 +29,7 @@ TERMINAL_COLORS = {
     "cyan": "\033[36m",
     "green": "\033[32m",
     "magenta": "\033[35m",
+    "red": "\033[31m",
     "white": "\033[37m",
 }
 
@@ -1246,7 +1247,12 @@ def main() -> None:
         schema = FunctionSchema(args.functions_definition)
         prompts = load_prompts(args.input)
     except ValueError as error:
-        LOGGER.error("%s", error)
+        LOGGER.error(
+            "%s%s%s",
+            TERMINAL_COLORS["red"],
+            error,
+            TERMINAL_COLORS["reset"],
+        )
         raise SystemExit(1) from None
 
     LogoGenerator.print_two_tone_logo(
