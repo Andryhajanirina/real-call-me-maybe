@@ -430,7 +430,7 @@ def test_fraction_requires_digit(
     assert not decoder.consume_char("}")
 
     assert decoder.consume_char("5")
-    assert decoder.state == JSONState.VALUE_NUMBER
+    assert decoder.state.name == "VALUE_NUMBER"
 
 
 def test_reject_leading_zero(
@@ -558,7 +558,7 @@ def test_whitespace_after_comma(
     assert decoder.consume_char(" ")
     assert decoder.state == JSONState.EXPECT_KEY_START
     assert decoder.consume_char('"')
-    assert decoder.state == JSONState.KEY_CONTENT
+    assert decoder.state.name == "KEY_CONTENT"
 
 
 def test_reject_trailing_comma_with_whitespace(
