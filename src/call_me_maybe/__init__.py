@@ -14,8 +14,8 @@ def main() -> None:
     except KeyboardInterrupt:
         print(
             "\n\033[33m"
-            "🛑 Interruption demandée par l’utilisateur.\n"
-            "👋 Arrêt du programme..."
+            "🛑 Interruption requested by the user.\n"
+            "👋 Stopping the program..."
             "\033[0m",
             file=sys.stderr,
         )
