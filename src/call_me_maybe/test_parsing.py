@@ -87,8 +87,6 @@ def test_load_json_file_rejects_invalid_utf8(tmp_path) -> None:
 
 def test_load_json_file_accepts_valid_json(tmp_path) -> None:
     """Read a valid JSON file."""
-    import json
-
     from call_me_maybe.parsing import load_json_file
 
     path = tmp_path / "prompts.json"
