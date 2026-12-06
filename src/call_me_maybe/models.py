@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 ParameterType = Literal[
@@ -41,12 +41,14 @@ class FunctionDefinition(BaseModel):
     description: str = Field(min_length=1)
     parameters: dict[str, ParameterDefinition] = Field(default_factory=dict)
     returns: ReturnDefinition
+    model_config = ConfigDict(extra="forbid")
 
 
 class TestInput(BaseModel):
     """Represent one natural-language test prompt."""
 
     prompt: str
+    model_config = ConfigDict(extra="forbid")
 
 
 class FunctionCallResult(BaseModel):
