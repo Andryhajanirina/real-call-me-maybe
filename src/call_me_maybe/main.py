@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import re
+import sys
 import time
 import unicodedata
 import regex as regex_engine
@@ -1368,4 +1369,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print(
+            f"\n{TERMINAL_COLORS['yellow']}"
+            "🛑 Interruption demandée par l’utilisateur.\n"
+            "👋 Arrêt du programme..."
+            f"{TERMINAL_COLORS['reset']}",
+            file=sys.stderr,
+        )
+        raise SystemExit(130) from None
