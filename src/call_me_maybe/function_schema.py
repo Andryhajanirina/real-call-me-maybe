@@ -1,6 +1,5 @@
 """Load function definitions and normalize generated arguments."""
 
-import json
 import math
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -9,6 +8,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from .models import FunctionDefinition, ParameterType
+from .parsing import load_json_file
 
 
 class FunctionSchema:
@@ -22,21 +22,10 @@ class FunctionSchema:
         """Load, validate, and index the function definitions."""
         self.path = Path(path)
 
-        try:
-            with self.path.open("r", encoding="utf-8") as file:
-                raw_data = json.load(file)
-        except FileNotFoundError as error:
-            raise ValueError(
-                f"Function definition file not found: {self.path}"
-            ) from error
-        except json.JSONDecodeError as error:
-            raise ValueError(
-                f"Invalid JSON in function definition file: {self.path}"
-            ) from error
-        except OSError as error:
-            raise ValueError(
-                f"Unable to read function definition file: {self.path}"
-            ) from error
+        raw_data = load_json_file(
+            self.path,
+            "Function definition file",
+        )
 
         if not isinstance(raw_data, list):
             raise ValueError(
