@@ -64,7 +64,7 @@ test:
 
 lint:
 	$(UV) run --locked flake8 . --extend-exclude=.venv
-	$(UV) run --locked mypy . --exclude '(^|/)\\.venv/' \
+	$(UV) run --locked mypy . --exclude '(^|/)\.venv/' \
 		--warn-return-any \
 		--warn-unused-ignores \
 		--ignore-missing-imports \
@@ -73,7 +73,7 @@ lint:
 
 lint-strict:
 	$(UV) run --locked flake8 . --extend-exclude=.venv
-	$(UV) run --locked mypy . --strict --exclude '(^|/)\\.venv/'
+	$(UV) run --locked mypy . --strict --exclude '(^|/)\.venv/'
 
 clean:
 	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
