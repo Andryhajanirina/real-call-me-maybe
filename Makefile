@@ -63,8 +63,8 @@ test:
 	$(UV) run --locked pytest -q src/call_me_maybe
 
 lint:
-	$(UV) run --locked flake8 .
-	$(UV) run --locked mypy . \
+	$(UV) run --locked flake8 . --extend-exclude=.venv
+	$(UV) run --locked mypy . --exclude '(^|/)\\.venv/' \
 		--warn-return-any \
 		--warn-unused-ignores \
 		--ignore-missing-imports \
@@ -72,8 +72,8 @@ lint:
 		--check-untyped-defs
 
 lint-strict:
-	$(UV) run --locked flake8 .
-	$(UV) run --locked mypy . --strict
+	$(UV) run --locked flake8 . --extend-exclude=.venv
+	$(UV) run --locked mypy . --strict --exclude '(^|/)\\.venv/'
 
 clean:
 	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
